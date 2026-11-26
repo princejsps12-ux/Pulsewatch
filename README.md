@@ -21,10 +21,7 @@
 
 ## Demo
 
-<!-- Record a short screen capture and save it as docs/demo.gif, then uncomment the line below. -->
-<!-- ![DevPing demo](docs/demo.gif) -->
-
-> 📽️ Demo GIF coming soon (`docs/demo.gif`). In the meantime, the [live demo](https://devping-web.onrender.com) is one click away — sign up, add a URL, and watch the first check land within a minute.
+![DevPing demo: landing page, login, monitors dashboard, AI health insight and response-time chart](docs/demo.gif)
 
 ---
 
