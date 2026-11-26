@@ -1,208 +1,197 @@
+<div align="center">
+
 # DevPing
 
-**Uptime monitoring for developers.** Monitor your services, get alerted the moment they go down, predict downtime with AI, and share a public status page — all in a clean, fast dashboard.
+**AI-powered uptime monitoring SaaS — catch outages, and predict them before they happen.**
 
-DevPing runs multi-region health checks on a distributed queue, opens/resolves incidents automatically, emails you on status changes, and uses an LLM to flag instability *before* it becomes an outage.
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Next.js](https://img.shields.io/badge/Next.js-14-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
+[![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Redis](https://img.shields.io/badge/Redis-BullMQ-DC382D?logo=redis&logoColor=white)](https://redis.io/)
+[![Prisma](https://img.shields.io/badge/Prisma-5-2D3748?logo=prisma&logoColor=white)](https://www.prisma.io/)
+
+### 🚀 [Live demo → devping-web.onrender.com](https://devping-web.onrender.com)
+
+<sub>Hosted on Render's free tier — the first load may take ~30s while the services wake up.</sub>
+
+</div>
+
+---
+
+## Demo
+
+<!-- Record a short screen capture and save it as docs/demo.gif, then uncomment the line below. -->
+<!-- ![DevPing demo](docs/demo.gif) -->
+
+> 📽️ Demo GIF coming soon (`docs/demo.gif`). In the meantime, the [live demo](https://devping-web.onrender.com) is one click away — sign up, add a URL, and watch the first check land within a minute.
 
 ---
 
 ## Features
 
-- 🟢 **Real-time monitoring** — scheduled HTTP health checks backed by a **BullMQ** queue with auto-retry (2 retries per check).
-- 🌍 **Multi-region checks** — every check runs from multiple simulated regions (`us-east`, `eu-west`); a monitor is only marked **DOWN** when *all* regions fail, eliminating false positives.
-- 🤖 **AI anomaly detection** — **Groq + LLaMA 3.3** analyzes recent response-time trends and returns a downtime-risk level (`low`/`medium`/`high`) with a reason.
-- 📈 **Analytics** — uptime % (24h / 7d / 30d), average response time, and a response-time chart with downtime overlays (Recharts).
-- 🚨 **Incident tracking + email alerts** — incidents open/resolve automatically; **Resend** sends professional HTML down/recovery emails (with downtime duration).
-- 🌐 **Public status page** — a clean, shareable `/status/:username` page (status.io style) with overall status and per-monitor uptime bars.
-- 🔖 **Embeddable SVG badges** — shields.io-style `![status](…/api/badge/:id)` live badges for READMEs.
-- 🌓 **Polished UI** — Next.js App Router, Tailwind, dark/light themes, Geist font, responsive, with loading/empty/error states throughout.
-
----
-
-## Tech stack
-
-| Layer        | Tech |
-| ------------ | ---- |
-| Frontend     | Next.js 14 (App Router), TypeScript, TailwindCSS, TanStack Query, Zustand, Recharts, next-themes |
-| Backend      | Node.js, Express, TypeScript |
-| Database     | PostgreSQL via Prisma |
-| Queue/Worker | BullMQ + Redis (ioredis) |
-| AI           | Groq SDK (LLaMA 3.3) |
-| Email        | Resend |
-| Auth         | JWT + bcrypt |
+- **Scheduled HTTP health checks** — a BullMQ queue checks every active monitor each minute, with automatic retries.
+- **Multi-region verdicts** — each check runs from `us-east` and `eu-west` (simulated); a monitor is only **DOWN** when *every* region fails, which filters out single-region blips.
+- **AI downtime prediction** — a Groq-hosted LLM (`openai/gpt-oss-120b`, configurable) reads the last 20 checks and returns a `low` / `medium` / `high` risk with a one-sentence reason.
+- **Automatic incidents + email alerts** — incidents open and resolve on status transitions; Resend sends down and recovery emails, including downtime duration.
+- **Analytics dashboard** — uptime % (24h / 7d / 30d), average response time, and a response-time chart (Recharts).
+- **Public status page** — shareable `/status/:username` page with per-monitor uptime bars, plus embeddable SVG status badges.
+- **Auth and polish** — JWT + bcrypt auth, per-user data isolation, dark/light theme, loading/empty/error states.
 
 ---
 
 ## Architecture
 
-```
-                ┌──────────────┐      REST/JWT      ┌─────────────────┐
-   Browser ───► │  Next.js app │ ◄────────────────► │  Express API    │
-                └──────────────┘                    │  (:5000)        │
-                                                     └───────┬─────────┘
-                                                             │ Prisma
-                                          ┌──────────────────▼───────────┐
-                                          │        PostgreSQL             │
-                                          └──────────────────▲───────────┘
-                                                             │
-   ┌──────────────┐  repeatable "dispatch" job   ┌───────────┴───────────┐
-   │   BullMQ      │ ───────────────────────────► │  Worker               │
-   │  (Redis)      │  fans out "check" jobs        │  • multi-region check │
-   │               │ ◄──────────────────────────  │  • incidents + email  │
-   └──────────────┘                                │  • writes pings       │
-                                                   └───────────────────────┘
+```mermaid
+flowchart LR
+    U([Browser]) --> FE["Next.js 14 frontend<br/>(App Router, TanStack Query)"]
+    FE -- "REST + JWT" --> API["Express API<br/>(TypeScript, Zod)"]
+    API -- Prisma --> PG[("PostgreSQL<br/>users · monitors · pings · incidents")]
+
+    subgraph Workers ["BullMQ workers (in-process or standalone)"]
+        direction TB
+        D["dispatch job<br/>repeats every 60s"]
+        C["check jobs<br/>3 attempts, exp. backoff"]
+        D -- "fan-out per active monitor" --> C
+    end
+
+    API -. "arms scheduler" .-> R[("Redis<br/>BullMQ queue")]
+    R <--> Workers
+    Workers -- "write pings, open/resolve incidents" --> PG
+    Workers -- "down / recovery emails" --> EM["Resend"]
+    API -- "on demand + every 10 min<br/>(last 20 pings)" --> LLM["Groq LLM<br/>(gpt-oss-120b)"]
+    LLM -- "risk + reason" --> API
 ```
 
-- A repeatable **dispatch** job fires every 60s and enqueues a **check** job per active monitor.
-- The **worker** runs each check from all regions, writes a `Ping`, and opens/resolves incidents (with email alerts) on status transitions.
-- A separate cron re-runs **AI analysis** every 10 minutes (when `GROQ_API_KEY` is set).
-
-The worker can run **in-process** with the API (default) or as a **dedicated process** for horizontal scaling — see `src/worker.ts` and `RUN_WORKER`.
+1. A repeatable **dispatch** job fires every 60 seconds and fans out one **check** job per active monitor.
+2. A worker pings the URL from each region, stores a `Ping`, and on a status *transition* opens or resolves an `Incident` and sends an email.
+3. The API serves the dashboard and public status data from PostgreSQL, and asks Groq for an AI risk assessment on demand and on a 10-minute cron.
 
 ---
 
-## Project structure
+## Tech Stack
 
-```
-devping/
-├── backend/
-│   ├── prisma/schema.prisma     # User, Monitor, Ping, Incident
-│   └── src/
-│       ├── config/              # env, prisma client
-│       ├── controllers/         # auth, monitor, public (status + badge)
-│       ├── middleware/          # requireAuth
-│       ├── queue/               # BullMQ connection, queue/scheduler, worker
-│       ├── services/            # pinger (multi-region check), email, anomaly (AI)
-│       ├── utils/               # validation (zod), jwt, username, time
-│       ├── index.ts             # API + in-process worker
-│       └── worker.ts            # standalone worker entrypoint
-└── frontend/
-    └── src/
-        ├── app/                 # /, /login, /signup, /dashboard, /dashboard/monitors/[id], /status/[username]
-        ├── components/          # ui/ primitives, dashboard/, public/, Navbar, ThemeToggle…
-        ├── hooks/               # useAuth, useMonitors, usePublicStatus
-        ├── lib/                 # axios, config, types, utils
-        └── store/               # zustand auth store
-```
+| Layer | Technology |
+| ----- | ---------- |
+| Frontend | Next.js 14 (App Router), React 18, TypeScript, Tailwind CSS, TanStack Query, Zustand, Recharts |
+| Backend | Node.js, Express, TypeScript, Zod validation |
+| Database | PostgreSQL 16, Prisma ORM (versioned migrations) |
+| Queue / Workers | BullMQ on Redis (ioredis) |
+| AI | Groq SDK — `openai/gpt-oss-120b` (swappable via `GROQ_MODEL`) |
+| Email | Resend |
+| Auth | JWT + bcrypt |
+| Infra | Render (Blueprint in [`render.yaml`](./render.yaml)), Docker Compose for local dev |
 
 ---
 
-## Local setup
+## Engineering Highlights
 
-### Prerequisites
+- **Queue-based scheduling, not `setInterval`.** One BullMQ queue carries two job types: a repeatable `dispatch` job that fans out `check` jobs via `addBulk`, and the checks themselves. Repeatable jobs are de-duplicated by BullMQ, so arming the scheduler on every boot is idempotent and safe with multiple instances.
+- **Retries with exponential backoff.** Each check gets 3 attempts (1 + 2 retries, 2s base backoff). DB failures propagate so BullMQ retries; email failures are caught and logged so a flaky mail provider never causes a re-check or duplicate ping.
+- **Horizontal scaling path.** The worker runs in-process by default (cheap on a free tier), but `RUN_WORKER=false` plus `npm run start:worker` splits it into a standalone process. Workers use `concurrency: 10`, and BullMQ distributes jobs across however many run.
+- **False-positive resistance + transition-based incidents.** A monitor is DOWN only if all regions fail. Incidents open and close by comparing against the *previous* ping, and an open-incident check prevents duplicates, so a long outage produces exactly one incident and one down email.
+- **Defensive AI integration.** The LLM is prompted for strict JSON (`response_format: json_object`, temperature 0.2). Its output is parsed defensively (raw JSON → first `{…}` block → safe defaults), clamped to `low | medium | high`, and the reason is length-capped. With no `GROQ_API_KEY`, the feature degrades to a clean 503 instead of crashing.
+- **Data modelling.** Prisma schema with `onDelete: Cascade` from monitors to pings/incidents, indexes on every foreign key, and the latest AI assessment cached on the `Monitor` row. Every monitor query is scoped by `userId`, so one user can never read another's data. Migrations are versioned and applied on deploy (`prisma migrate deploy` as a Render pre-deploy step).
 
-- Node.js 18+
-- PostgreSQL
-- Redis (for the ping queue)
+---
 
-The quickest way to get Postgres + Redis locally (see [docker-compose.yml](./docker-compose.yml)):
+## Run Locally
+
+**Prerequisites:** Node.js 18+, Docker (for Postgres + Redis).
 
 ```bash
+# 1. Clone and start Postgres 16 + Redis 7
+git clone https://github.com/princejsps12-ux/Pulsewatch.git
+cd Pulsewatch
 docker compose up -d
-```
 
-### Backend
-
-```bash
+# 2. Backend  → http://localhost:5000
 cd backend
-cp .env.example .env          # set DATABASE_URL, JWT_SECRET, REDIS_URL (+ optional keys)
-npm install
-npm run prisma:generate
-npm run prisma:migrate        # create tables (requires a running DB)
-npm run dev                   # API + in-process worker → http://localhost:5000
-```
+cp .env.example .env              # defaults already match docker-compose
+npm install                       # also runs `prisma generate`
+npm run prisma:migrate            # create tables
+npm run dev                       # API + in-process worker
 
-To run the worker as its own process (optional, for scale): set `RUN_WORKER=false` on the API and run:
-
-```bash
-npm run dev:worker            # or `npm run start:worker` in production
-```
-
-### Frontend
-
-```bash
+# 3. Frontend → http://localhost:3000  (new terminal)
 cd frontend
-cp .env.example .env.local    # NEXT_PUBLIC_API_URL defaults to http://localhost:5000/api
+cp .env.example .env.local
 npm install
-npm run dev                   # http://localhost:3000
+npm run dev
 ```
 
----
+Open <http://localhost:3000>, sign up, and add a monitor (e.g. `https://example.com`). The first check runs within about a minute. Email alerts and AI analysis are optional and degrade gracefully without keys.
 
-## Environment variables
+### Environment variables
 
-### Backend (`backend/.env`)
+**`backend/.env.example`**
 
-| Variable | Required | Description |
-| -------- | -------- | ----------- |
-| `PORT` | no | API port (default `5000`) |
-| `NODE_ENV` | no | `development` / `production` |
-| `CORS_ORIGIN` | no | Comma-separated allowed origins (default `http://localhost:3000`) |
-| `DATABASE_URL` | **yes** | PostgreSQL connection string |
-| `REDIS_URL` | **yes** | Redis connection string for BullMQ |
-| `JWT_SECRET` | **yes** | Secret for signing JWTs |
-| `JWT_EXPIRES_IN` | no | Token lifetime (default `7d`) |
-| `RUN_WORKER` | no | `false` to disable the in-process worker (default runs it) |
-| `RESEND_API_KEY` | no | Resend key; alerts are skipped (logged) if unset |
-| `EMAIL_FROM` | no | From address for alert emails |
-| `APP_URL` | no | Frontend URL used in email links |
-| `GROQ_API_KEY` | no | Groq key; AI analysis returns 503 if unset |
-| `GROQ_MODEL` | no | Default `llama-3.3-70b-versatile` |
+```env
+PORT=5000
+NODE_ENV=development
+CORS_ORIGIN=http://localhost:3000
 
-### Frontend (`frontend/.env.local`)
+# Required
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/devping?schema=public"
+REDIS_URL=redis://localhost:6379
+JWT_SECRET=replace-this-with-a-long-random-secret
+JWT_EXPIRES_IN=7d
 
-| Variable | Required | Description |
-| -------- | -------- | ----------- |
-| `NEXT_PUBLIC_API_URL` | **yes** | Backend API base, e.g. `https://api.yourdomain.com/api` |
+# "false" = don't run the worker in the API process (use `npm run dev:worker`)
+RUN_WORKER=true
 
----
+# Optional — email alerts via Resend (skipped and logged if unset)
+RESEND_API_KEY=
+EMAIL_FROM="DevPing Alerts <alerts@devping.io>"
+APP_URL=http://localhost:3000
 
-## API
+# Optional — AI anomaly detection via Groq (endpoint returns 503 if unset)
+GROQ_API_KEY=
+GROQ_MODEL=openai/gpt-oss-120b
+```
 
-All `/api/monitors/*` routes require `Authorization: Bearer <token>` and are scoped to the authenticated user.
+**`frontend/.env.example`**
 
-| Method | Route | Auth | Description |
-| ------ | ----- | ---- | ----------- |
-| GET | `/api/health` | — | Health check |
-| POST | `/api/auth/signup` | — | Create account → `{user, token}` |
-| POST | `/api/auth/login` | — | Log in → `{user, token}` |
-| GET | `/api/auth/me` | JWT | Current user |
-| POST | `/api/monitors` | JWT | Create monitor |
-| GET | `/api/monitors` | JWT | List monitors |
-| GET | `/api/monitors/:id` | JWT | Get one monitor |
-| PATCH | `/api/monitors/:id` | JWT | Update (name, interval, isActive, isPublic) |
-| DELETE | `/api/monitors/:id` | JWT | Delete (cascades pings/incidents) |
-| GET | `/api/monitors/:id/stats` | JWT | Status + uptime (24h/7d/30d) + avg response |
-| GET | `/api/monitors/:id/pings?range=24h` | JWT | Ping history for charts |
-| GET | `/api/monitors/:id/incidents` | JWT | Incident history |
-| GET | `/api/monitors/:id/anomaly` | JWT | Run AI anomaly analysis |
-| GET | `/api/public/status/:username` | — | Public status data |
-| GET | `/api/badge/:monitorId` | — | SVG status badge |
+```env
+NEXT_PUBLIC_API_URL=http://localhost:5000/api
+```
+
+> Real `.env` files are git-ignored; only the `.env.example` templates are committed.
+
+### Useful commands
+
+| Command (in `backend/`) | What it does |
+| ----------------------- | ------------ |
+| `npm run dev:worker` | Run the BullMQ worker as its own process (set `RUN_WORKER=false` on the API) |
+| `npm run prisma:studio` | Browse the database |
+| `npm run build && npm start` | Production build and start (run `npm run prisma:deploy` first to apply migrations) |
+
+Deployment is a one-click [Render Blueprint](./render.yaml); see [DEPLOYMENT.md](./DEPLOYMENT.md) for the walkthrough.
 
 ---
 
-## Deployment
+## API Overview
 
-Everything runs on **Render**: two Web Services (backend API + Next.js frontend), a PostgreSQL database, and a Key Value (Redis) instance. The ping worker runs in-process inside the backend service.
+All `/api/monitors/*` routes require `Authorization: Bearer <token>`.
 
-> **One-click:** the [`render.yaml`](./render.yaml) blueprint provisions all four resources. **[`DEPLOYMENT.md`](./DEPLOYMENT.md)** has the full click-by-click walkthrough (blueprint + manual).
-
-| Resource | Render type | Root | Build | Start |
-| -------- | ----------- | ---- | ----- | ----- |
-| `devping-db` | PostgreSQL | — | — | — |
-| `devping-redis` | Key Value | — | — | — |
-| `devping-api` | Web Service | `backend` | `npm install && npm run prisma:generate && npm run build` | `npm start` |
-| `devping-web` | Web Service | `frontend` | `npm install && npm run build` | `npm start` |
-
-- **API** also needs Pre-Deploy `npm run prisma:deploy`, Health Check `/api/health`, and env: `DATABASE_URL`, `REDIS_URL`, `JWT_SECRET`, `CORS_ORIGIN` + `APP_URL` (the frontend URL), plus optional `RESEND_API_KEY` / `GROQ_API_KEY`. Leave `RUN_WORKER` unset (worker runs in-process); don't set `PORT`.
-- **Frontend** needs `NEXT_PUBLIC_API_URL` = the API URL + `/api` (baked at build time).
-- *Optional (paid, for scale):* split the worker into a Background Worker (`npm run start:worker`) and set `RUN_WORKER=false` on the API.
-
-> **Email/AI in production:** add a verified domain in Resend for `EMAIL_FROM`, and a Groq API key for live AI analysis. Both degrade gracefully when their keys are absent.
+| Method | Route | Description |
+| ------ | ----- | ----------- |
+| `POST` | `/api/auth/signup` · `/api/auth/login` | Create account / log in → `{ user, token }` |
+| `GET` | `/api/auth/me` | Current user |
+| `POST` `GET` | `/api/monitors` | Create / list monitors |
+| `GET` `PATCH` `DELETE` | `/api/monitors/:id` | Read / update / delete a monitor |
+| `GET` | `/api/monitors/:id/stats` | Status, uptime (24h / 7d / 30d), average response time |
+| `GET` | `/api/monitors/:id/pings?range=24h` | Ping history for charts |
+| `GET` | `/api/monitors/:id/incidents` | Incident history |
+| `GET` | `/api/monitors/:id/anomaly` | Run AI anomaly analysis |
+| `GET` | `/api/public/status/:username` | Public status page data |
+| `GET` | `/api/badge/:monitorId` | Embeddable SVG status badge |
 
 ---
 
-## Scripts
+## About Me
 
-**Backend**: `dev`, `dev:worker`, `build`, `start`, `start:worker`, `prisma:generate`, `prisma:migrate`, `prisma:studio`
-**Frontend**: `dev`, `build`, `start`, `lint`
+Hi, I'm **Prince Pandey** — a B.Tech Information Technology student at **Manipal University Jaipur (MUJ)**, graduating in 2027, looking for SDE internship opportunities.
+
+- 🌐 Portfolio: [new-portfolio-seven-tawny.vercel.app](https://new-portfolio-seven-tawny.vercel.app)
+- 💼 LinkedIn: [Prince Pandey](https://www.linkedin.com/in/prince-pandey-378145367/)
+- 🤖 Other project: [InterVAI](https://intervai-puce.vercel.app)
