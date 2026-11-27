@@ -29,7 +29,8 @@ services:
     rootDir: backend
     plan: free
     buildCommand: npm install && npm run prisma:generate && npm run build
-    preDeployCommand: npm run prisma:deploy # run migrations before going live
+    # Migrations run in `npm start` (prisma migrate deploy): Render free
+    # instances do not run preDeployCommand.
     startCommand: npm start
     healthCheckPath: /api/health
     autoDeploy: true

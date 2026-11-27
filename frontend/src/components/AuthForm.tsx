@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
+import { useWakeStore, wakeBackend, WAKE_MESSAGE } from '@/lib/wake';
 import { Logo } from '@/components/Logo';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { Button, Card, Input } from '@/components/ui';
@@ -21,6 +22,12 @@ interface AuthFormProps {
 export default function AuthForm({ mode, isLoading, onSubmit }: AuthFormProps) {
   const isSignup = mode === 'signup';
   const [values, setValues] = useState<AuthFormValues>({ name: '', email: '', password: '' });
+  const waking = useWakeStore((s) => s.waking > 0);
+
+  // Start waking a sleeping backend while the user is still typing.
+  useEffect(() => {
+    void wakeBackend();
+  }, []);
 
   function handleChange(field: keyof AuthFormValues, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -106,6 +113,11 @@ export default function AuthForm({ mode, isLoading, onSubmit }: AuthFormProps) {
             <Button type="submit" className="w-full" isLoading={isLoading}>
               {isSignup ? 'Create account' : 'Log in'}
             </Button>
+            {waking && (
+              <p role="status" className="text-center text-xs text-secondary">
+                {WAKE_MESSAGE}
+              </p>
+            )}
           </form>
         </Card>
 

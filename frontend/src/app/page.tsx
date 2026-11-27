@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Activity, Bell, Code2, Globe, Share2, Sparkles } from 'lucide-react';
+import { GoToDashboardButton } from '@/components/GoToDashboardButton';
 import { Navbar } from '@/components/Navbar';
 import { Button, Card, StatusDot } from '@/components/ui';
 import { useAuthStore } from '@/store/auth';
@@ -20,7 +21,7 @@ const features = [
   {
     icon: Sparkles,
     title: 'AI anomaly detection',
-    desc: 'LLaMA 3.3 reads your response-time trends and flags downtime risk before it happens.',
+    desc: 'An LLM (GPT-OSS 120B on Groq) reads your response-time trends and flags downtime risk before it happens.',
   },
   {
     icon: Bell,
@@ -65,9 +66,7 @@ export default function HomePage() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             {isAuthenticated ? (
-              <Link href="/dashboard">
-                <Button size="lg">Go to dashboard</Button>
-              </Link>
+              <GoToDashboardButton />
             ) : (
               <>
                 <Link href="/signup">

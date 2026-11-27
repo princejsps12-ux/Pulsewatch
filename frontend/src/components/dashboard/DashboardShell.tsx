@@ -7,6 +7,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { UserMenu } from '@/components/UserMenu';
 import { Sidebar } from '@/components/dashboard/Sidebar';
 import { useAuthStore } from '@/store/auth';
+import api from '@/lib/axios';
 
 export function DashboardShell({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuthStore();
@@ -22,6 +23,14 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       router.replace('/login');
     }
   }, [mounted, isAuthenticated, router]);
+
+  // Validate the stored session once (also wakes a sleeping backend). The axios
+  // interceptor logs out on 401/404, which triggers the redirect above.
+  useEffect(() => {
+    if (mounted && isAuthenticated) {
+      api.get('/auth/me').catch(() => undefined);
+    }
+  }, [mounted, isAuthenticated]);
 
   if (!mounted || !isAuthenticated) {
     return (
